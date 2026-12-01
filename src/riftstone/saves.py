@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Callable
 
 from .errors import FormatError, RiftError
-from .runtime import ini_text
+from .runtime import ini_text, staged_save_file
 
 SIZE = 524_288
 HEADER = 32
@@ -288,6 +288,21 @@ def _stamp(t: float) -> str:
     return _dt.datetime.fromtimestamp(t).strftime("%Y-%m-%d_%H-%M-%S")
 
 
+def _write_staged_save(path: Path, data: bytes) -> None:
+    with path.open("wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def _publish_new_save(staged: Path, target: Path) -> None:
+    """Publish a complete save copy without replacing a concurrent copy."""
+    if os.name == "nt":
+        os.rename(staged, target)  # on Windows, rename refuses an existing target
+    else:
+        os.link(staged, target)  # POSIX rename would replace it
+
+
 def backup(save: Path, root: Path, account: str) -> tuple[Path, bool]:
     """Copy the save as the plugin does: named by its time, skipped when the newest copy (or a copy
     of that name) already holds the same bytes.  Returns the copy and whether it is new."""
@@ -306,17 +321,13 @@ def backup(save: Path, root: Path, account: str) -> tuple[Path, bool]:
             if target.read_bytes() == data:
                 return target, False
             continue
-        tmp = target.with_name(target.name + ".tmp")
-        with open(tmp, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.utime(tmp, (st.st_atime, st.st_mtime))
-        try:
-            os.rename(tmp, target)  # never over an existing copy
-        except FileExistsError:
-            tmp.unlink()
-            continue
+        with staged_save_file(folder) as tmp:
+            _write_staged_save(tmp, data)
+            os.utime(tmp, (st.st_atime, st.st_mtime))
+            try:
+                _publish_new_save(tmp, target)
+            except FileExistsError:
+                continue
         return target, True
     raise RiftError(f"too many copies named DDDA_{stamp}*.sav in {folder}")
 
@@ -376,8 +387,19 @@ def restore(copy: Path, save: Path, root: Path, account: str,
             # The current save is damaged; keep its bytes anyway, under a name `copies` leaves out.
             folder = root / account
             folder.mkdir(parents=True, exist_ok=True)
-            kept = folder / f"replaced_{_stamp(save.stat().st_mtime)}.sav"
-            kept.write_bytes(current)
+            stamp = _stamp(save.stat().st_mtime)
+            with staged_save_file(folder) as tmp:
+                _write_staged_save(tmp, current)
+                for n in range(1, 100):
+                    suffix = "" if n == 1 else f"_{n}"
+                    kept = folder / f"replaced_{stamp}{suffix}.sav"
+                    try:
+                        _publish_new_save(tmp, kept)
+                    except FileExistsError:
+                        continue
+                    break
+                else:
+                    raise RiftError(f"too many copies named replaced_{stamp}*.sav in {folder}")
     _write_save(save, data)
     return kept
 
@@ -385,12 +407,9 @@ def restore(copy: Path, save: Path, root: Path, account: str,
 def _write_save(save: Path, data: bytes) -> None:
     """Write next to the save, then swap it in with one rename."""
     save.parent.mkdir(parents=True, exist_ok=True)
-    tmp = save.with_name(save.name + ".riftstone-tmp")
-    with open(tmp, "wb") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, save)
+    with staged_save_file(save.parent) as tmp:
+        _write_staged_save(tmp, data)
+        os.replace(tmp, save)
 
 
 # ---- the main pawn's knowledge of enemies ----------------------------------------------------------

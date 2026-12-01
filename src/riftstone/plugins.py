@@ -508,7 +508,8 @@ def add(game: Game, name: str) -> dict:
     _closed(game)
     src = built().get(_check_name(name).lower())
     if src is None:
-        raise RiftError(f"{name} is not built here (native\\plugins\\{name}\\build.cmd builds it)")
+        raise RiftError(f"{name} is not bundled here. Install it with the separate Riftstone Player "
+                        "or supply the plugin from your own source build.")
     try:
         cur, enabled = _locate(game, src.stem)
         folder = cur.parent

@@ -52,8 +52,8 @@ def built_loader() -> Path:
         dll = d / "dinput8.dll"
         if dll.is_file() and is_ours(dll):          # is_ours swallows a locked/unreadable DLL (OSError), so a
             return d                                 # build in flight or an AV lock does not crash Studio's API
-    raise RiftError("the loader is not built. Run native\\loader\\build.cmd (needs Visual Studio C++ tools), "
-                    "or use a Riftstone release that includes loader\\dinput8.dll")
+    raise RiftError("This Toolkit has no bundled native loader. To play a Dark Arisen overlay, "
+                    "install the separate Riftstone Player for that game, or supply your own source build.")
 
 
 def is_ours(dll: Path) -> bool:

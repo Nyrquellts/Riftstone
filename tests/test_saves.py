@@ -113,6 +113,29 @@ class CopiesTest(unittest.TestCase):
         os.utime(self.save, (self.clock + 5, self.clock + 5))  # same bytes, newer time: still the same copy
         self.assertEqual(saves.backup(self.save, self.root, "111"), (path, False))
 
+    def test_backup_preserves_old_temp_name_and_retries_a_concurrent_destination(self):
+        self.write_save(save_bytes())
+        folder = self.root / "111"
+        folder.mkdir(parents=True)
+        preferred = folder / f"DDDA_{saves._stamp(self.clock)}.sav"
+        unrelated = preferred.with_suffix(".sav.tmp")
+        unrelated.write_bytes(b"existing temporary document")
+        publish = saves._publish_new_save
+
+        def create_competing_copy(staged, destination):
+            if destination == preferred:
+                destination.write_bytes(b"existing concurrent copy")
+            return publish(staged, destination)
+
+        with mock.patch.object(saves, "_publish_new_save", side_effect=create_competing_copy):
+            copy, created = saves.backup(self.save, self.root, "111")
+        self.assertTrue(created)
+        self.assertTrue(copy.name.endswith("_2.sav"))
+        self.assertEqual(copy.read_bytes(), self.save.read_bytes())
+        self.assertEqual(preferred.read_bytes(), b"existing concurrent copy")
+        self.assertEqual(unrelated.read_bytes(), b"existing temporary document")
+        self.assertFalse(list(folder.glob(".riftstone-save-*.tmp")))
+
     def test_copies_are_listed_newest_first_with_session_starts(self):
         made = []
         for tag in (b"1", b"2", b"3"):
@@ -229,6 +252,95 @@ class CopiesTest(unittest.TestCase):
         self.assertEqual(kept.read_bytes(), b"\x01" * saves.SIZE)
         self.assertEqual([c.path for c in saves.copies(self.root)], [copy])  # not listed as a copy
 
+    def test_restore_preserves_existing_staging_and_damaged_recovery_files(self):
+        self.write_save(save_bytes(b"restore target"))
+        copy, _ = saves.backup(self.save, self.root, "111")
+        self.write_save(b"current damaged save")
+        saved_current = self.root / "111" / f"replaced_{saves._stamp(self.clock)}.sav"
+        saved_current.write_bytes(b"older recovery file")
+        unrelated = self.save.with_suffix(".sav.riftstone-tmp")
+        unrelated.write_bytes(b"unrelated temporary file")
+
+        kept = saves.restore(copy, self.save, self.root, "111", game_running=lambda: False)
+
+        self.assertNotEqual(kept, saved_current)
+        self.assertEqual(kept.read_bytes(), b"current damaged save")
+        self.assertEqual(self.save.read_bytes(), copy.read_bytes())
+        self.assertEqual(saved_current.read_bytes(), b"older recovery file")
+        self.assertEqual(unrelated.read_bytes(), b"unrelated temporary file")
+        self.assertFalse(list(self.save.parent.glob(".riftstone-save-*.tmp")))
+
+    def test_folder_restore_preserves_marker_unrelated_files_and_save_on_retry(self):
+        from riftstone import runtime
+
+        self.write_save(save_bytes(b"old"))
+        backup_root = Path(self.tmp.name) / "folder-copies"
+        backup, = runtime.backup_saves([self.save.parent], backup_root, stamp="20260101-000001")
+        marker = backup / runtime._BACKUP_MARKER
+        self.assertTrue(marker.is_file())
+        self.write_save(save_bytes(b"current"))
+        current = self.save.read_bytes()
+        unrelated = self.save.with_suffix(".sav.riftstone-tmp")
+        unrelated.write_bytes(b"keep this temporary file")
+
+        with mock.patch.object(runtime.time, "strftime", return_value="20260101-000010"):
+            with mock.patch.object(runtime.os, "replace", side_effect=PermissionError("file is busy")):
+                with self.assertRaises(PermissionError):
+                    runtime.restore_save(backup, self.save.parent, game_running=False)
+            self.assertEqual(self.save.read_bytes(), current)
+            self.assertEqual(unrelated.read_bytes(), b"keep this temporary file")
+            self.assertFalse(list(self.save.parent.glob(".riftstone-save-*.tmp")))
+            aside = runtime.restore_save(backup, self.save.parent, game_running=False)
+
+        self.assertEqual(self.save.read_bytes(), (backup / self.save.name).read_bytes())
+        self.assertEqual((aside / self.save.name).read_bytes(), current)
+        self.assertTrue(aside.name.endswith("-before-restore"))
+        self.assertNotEqual(aside.name, "20260101-000010-before-restore")
+        self.assertEqual(unrelated.read_bytes(), b"keep this temporary file")
+        self.assertFalse((self.save.parent / marker.name).exists())
+        self.assertFalse((aside / marker.name).exists())
+
+    def test_folder_backup_retries_partial_and_concurrent_directory_names(self):
+        from riftstone import runtime
+
+        self.write_save(save_bytes())
+        extra = self.save.parent / "0"
+        extra.write_bytes(b"save folder companion file")
+        folders = Path(self.tmp.name) / "backups"
+        account = folders / "111"
+        backup_stamp = "20260101-000001"
+        partial = account / backup_stamp
+        partial.mkdir(parents=True)
+        (partial / self.save.name).write_bytes(self.save.read_bytes())
+        reserved = account / f"{backup_stamp}-1"
+        original_mkdir = Path.mkdir
+
+        def competing_mkdir(path, *args, **kwargs):
+            if path == reserved:
+                original_mkdir(path)
+                (path / "owner.txt").write_bytes(b"belongs to the other writer")
+                raise FileExistsError(path)
+            return original_mkdir(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "mkdir", new=competing_mkdir):
+            complete, = runtime.backup_saves([self.save.parent], folders, stamp=backup_stamp)
+        self.assertEqual(complete.name, f"{backup_stamp}-2")
+        self.assertEqual((complete / extra.name).read_bytes(), extra.read_bytes())
+        self.assertEqual((reserved / "owner.txt").read_bytes(), b"belongs to the other writer")
+        self.assertFalse((partial / extra.name).exists())
+        self.assertEqual(runtime.backup_saves([self.save.parent], folders, stamp=backup_stamp), [])
+
+    def test_complete_legacy_folder_can_still_skip_an_identical_backup(self):
+        from riftstone import runtime
+
+        self.write_save(save_bytes())
+        folders = Path(self.tmp.name) / "backups"
+        existing = folders / "111" / "20260101-000001"
+        existing.mkdir(parents=True)
+        (existing / self.save.name).write_bytes(self.save.read_bytes())
+        self.assertEqual(runtime.backup_saves([self.save.parent], folders), [])
+        self.assertFalse((existing / runtime._BACKUP_MARKER).exists())
+
     def test_the_plugins_folder_setting_is_honoured(self):
         game = Game(Path(self.tmp.name) / "game")
         plugins = game.state_dir / "plugins"
@@ -305,6 +417,44 @@ class CliTest(unittest.TestCase):
         self.assertIn("3 copies", self.run_cli("list")[1])  # the save it replaced is a copy too
         self.write_save(b"three")
         self.assertIn("no copy holds it yet", self.run_cli("list")[1])
+
+    def test_cli_folder_retention_prunes_only_owned_unchanged_backups(self):
+        from riftstone import runtime
+
+        with mock.patch.dict(os.environ, {"RIFTSTONE_HOME": str(Path(self.tmp.name) / "home")}):
+            account = runtime.save_backup_root() / "other"
+            manual = account / "20260101-000000"
+            manual.mkdir(parents=True)
+            (manual / "DDDA.sav").write_bytes(save_bytes(b"manual recovery"))
+            (manual / "notes.txt").write_text("keep me", encoding="utf-8")
+            invalid = account / "20260101-000001-invalid"
+            invalid.mkdir()
+            (invalid / "DDDA.sav").write_bytes(save_bytes(b"invalid marker recovery"))
+            (invalid / runtime._BACKUP_MARKER).write_text("[broken", encoding="utf-8")
+
+            managed = []
+            for n in range(1, 25):
+                self.write_save(f"cli save {n}".encode())
+                stamp = f"20260101-0000{n:02d}"
+                with mock.patch.object(runtime.time, "strftime", return_value=stamp):
+                    code, text = self.run_cli("backup")
+                self.assertEqual(code, 0, text)
+                folder = account / stamp
+                self.assertTrue((folder / runtime._BACKUP_MARKER).is_file())
+                managed.append(folder)
+                if n == 2:
+                    (folder / "DDDA.sav").write_bytes(save_bytes(b"edited copy"))
+                if n == 3:
+                    (folder / "not-ours.txt").write_text("do not rotate", encoding="utf-8")
+
+            self.assertEqual((manual / "notes.txt").read_text(encoding="utf-8"), "keep me")
+            self.assertTrue((invalid / "DDDA.sav").is_file())
+            self.assertEqual((managed[1] / "DDDA.sav").read_bytes(), save_bytes(b"edited copy"))
+            self.assertEqual((managed[2] / "not-ours.txt").read_text(encoding="utf-8"), "do not rotate")
+            self.assertFalse(managed[0].exists())
+            self.assertFalse(managed[3].exists())
+            self.assertTrue(all(folder.is_dir() for folder in managed[4:]))
+            self.assertEqual(sum(runtime._owned_save_backup(folder) is not None for folder in managed), 20)
 
     def test_the_older_name_lists_both_kinds(self):
         self.write_save(b"one")

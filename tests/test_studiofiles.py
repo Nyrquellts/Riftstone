@@ -358,7 +358,10 @@ class StudioFilesTest(unittest.TestCase):
 
         s = studio.Studio(self.game, self.base / "switch-mods")
         s.index_state["ready"] = True
-        other = world_fixture.make(self.base / "switched-to", bare=True)
+        # The switcher offers one selected copy per game. Exercise an actual switch to Online.
+        offline_fixture = world_fixture.make(self.base / "switched-to", bare=True)
+        other = studio.Game(offline_fixture.root, "ddo")
+        offline_fixture.exe.rename(other.exe)
         with mock.patch("riftstone.world.load", lambda g, idx: SimpleNamespace(root=g.root, stages={}, groups=[],
                                                                                 placements=[])), \
                 mock.patch.object(studio, "find_game", lambda kind: other), \
@@ -366,7 +369,7 @@ class StudioFilesTest(unittest.TestCase):
                 mock.patch.object(install, "game_running", lambda g: g.root == self.game.root):
             self.assertEqual(s.world().root, self.game.root)
             self.assertTrue(s.running())
-            s.switch("ddda")
+            s.switch("ddo")
             self.assertEqual(s.world().root, other.root)
             self.assertFalse(s.running())
 

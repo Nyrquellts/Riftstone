@@ -35,7 +35,7 @@ UNKNOWN), what the actions do, and what a variable can hold -- a condition is ta
 hold unless its own comparisons contradict each other.  So "never entered" means "not through the
 machine's own links and entries", and "never left" means "not by the machine itself".
 
-``model`` writes one level as a NYR-Lang formal FSM model (``<path>``, ``nyrc formal fsm``),
+``model`` writes one level as a NYR-Lang formal FSM model (``nyrc formal fsm``),
 so the reachability can be checked by that engine too, or other properties asked of it.
 """
 from __future__ import annotations

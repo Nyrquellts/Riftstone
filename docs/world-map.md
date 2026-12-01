@@ -348,14 +348,14 @@ written before the next is planned (so they stack as above); `--dry-run` shows t
 (the same group numbers, the same refusals), writing them into a scratch copy of the mod's group lists that is
 removed afterwards, so the mod is not touched. A plan is JSON in the
 format `riftstone-encounters/1` (`src/riftstone/encounter_plan.py` checks every field first); NYR-Lang
-(`<path>`) writes one from spawn rules over stage, hour and story, e.g.
+writes one from spawn rules over stage, hour and story, e.g.
 
 ```
 [stage == 330] and ([hour >= 20] or [hour < 4]) and [story >= 7800] => E(100) x 100 | near = 35 | points = 10
 ```
 
 ```bat
-<path> encounters.nyr --target riftstone -o encounters.json
+nyrc encounters.nyr --target riftstone -o encounters.json
 Riftstone.cmd encounters encounters.json --mod "Goblin Horde"
 ```
 

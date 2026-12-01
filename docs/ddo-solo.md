@@ -10,7 +10,7 @@ game.
 ```bat
 Riftstone.cmd ddo solo --mod "%USERPROFILE%\Documents\Riftstone\mods\Solo Balance"
 Riftstone.cmd install "%USERPROFILE%\Documents\Riftstone\mods\Solo Balance" --game ddo
-<path> server stop        :: then Play Solo.cmd (the server reads its files when it starts)
+rem Restart the local Arrowgene server using your normal launcher to load the changed files.
 ```
 
 To take it out: `Riftstone.cmd uninstall "%USERPROFILE%\Documents\Riftstone\mods\Solo Balance" --game ddo`, then

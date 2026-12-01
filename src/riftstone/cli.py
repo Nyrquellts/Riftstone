@@ -816,7 +816,7 @@ def _package_plugins(args, items: list[str]) -> int:
     plugin_paths = [Path(x) for x in args.plugin or []] or [p for stem, p in sorted(pluginmod.built().items())
                                                              if stem in package.OWN_PLUGINS]
     if not plugin_paths:
-        raise RiftError("no plugins are built; run native\\plugins\\<name>\\build.cmd, or pass --plugin")
+        raise RiftError("No native plugins are bundled with this Toolkit. Supply your own built plugin with --plugin.")
     ninput = None
     if not getattr(args, "no_ninput", False) and args.ninput:
         cand = (Path(__file__).resolve().parents[2] / "native" / "ninput" / "out-msvc" / "RelWithDebInfo" /
@@ -1526,7 +1526,7 @@ def cmd_fsm(args) -> int:
                                      (json.dumps(doc, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
                 ui.ok(f"wrote {args.model}: machine {args.level} of {name}, {len(m.levels[args.level].states)} "
                       f"states, {len(doc['transitions']) - 1} transitions; check it with "
-                      f"<path> formal fsm {args.model}")
+                      f'nyrc formal fsm "{args.model}"')
                 return 0
             found = fsmcheck.check(m)
             problems += sum(1 for f in found if f.severity == fsmcheck.PROBLEM)
@@ -2633,7 +2633,7 @@ def _ddo_access(args, game: Game) -> int:
     for rel in stale:
         ui.ok(f"removed {rel}: no longer needed")
     ui.info(f'next: riftstone install "{root}" --game ddo, then restart the local server '
-            "(<path> server stop, then start it or Play Solo.cmd)")
+            "using your server launcher")
     ui.info(f'remove it: riftstone uninstall "{root}" --game ddo (restart the server after)')
     ui.info("the files are checked; how a solo party then plays the content is UNKNOWN until you play it")
     return 0
@@ -2672,7 +2672,7 @@ def _ddo_solo(args, game: Game) -> int:
     for rel in written:
         ui.ok(f"-> {rel}  ({ui.human(len(p.files[rel]))})")
     ui.info(f'next: riftstone install "{root}" --game ddo, then restart the local server '
-            "(<path> server stop, then start it or Play Solo.cmd)")
+            "using your server launcher")
     ui.info(f'remove it: riftstone uninstall "{root}" --game ddo (restart the server after)')
     ui.info("the files are checked; how it plays is UNKNOWN until you play it")
     return 0

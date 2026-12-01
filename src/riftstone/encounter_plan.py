@@ -1,5 +1,5 @@
 """Encounter plans: many encounters from one JSON file, as NYR-Lang's `riftstone` target writes them
-(<path> spawn rules such as `[stage == 330] and [hour >= 20] => E(100) x 100 | near = 35`).
+(from spawn rules such as `[stage == 330] and [hour >= 20] => E(100) x 100 | near = 35`).
 
     {"format": "riftstone-encounters/1", "game": "ddda", "encounters": [
         {"stage": 330, "enemy": "em0100", "total": 100, "at": "group:35", "points": 10, "spread": null,

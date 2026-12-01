@@ -1,5 +1,7 @@
 # Your save: the file, its copies and `riftstone saves`
 
+**Player and Toolkit 1.0.1 owners:** with the game closed, copy your saves and backups to a separate location and move `riftstone/plugins/save_backup.asi` outside the game directory before playing. The 1.0.1 native plugin can prune unrelated files in its backup folder. Toolkit 1.0.9 ships the Python save tools only. Native behavior below depends on the Player version installed in the game.
+
 Dragon's Dogma: Dark Arisen has one save slot per Steam account. Every autosave, checkpoint and inn
 rest overwrites it, so a failed quest or a bad choice can stick. The loader copies the save folder
 each time the game starts, the `save_backup` plugin copies each save the game writes while you play,
@@ -79,8 +81,8 @@ riftstone saves backup            :: copy the save folder now, as the loader doe
 
 `riftstone save` is the same command. `restore` refuses while `DDDA.exe` is running, since the game
 would write over the save, and refuses any copy whose save does not check all the way through (the
-list marks those "NOT complete"). A save-folder copy puts back every file of the folder, and the
-folder as it was is kept first as a "before a restore" copy. A copy made while playing puts back the
+list marks those "NOT complete"). Before restoring a save folder the Toolkit keeps a "before a restore" copy.
+It restores the saved files and leaves its ownership marker in the backup folder. A copy made while playing puts back the
 save, and the save it replaces is kept as a copy of that kind (a damaged one as
 `replaced_<time>.sav`, a name the list leaves out). Either way the new file is written next to the
 old one and swapped in with one rename. If Steam reports a cloud conflict the next time the game

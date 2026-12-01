@@ -296,7 +296,7 @@ impossible windows look like midnight or range tests written with *and* instead 
 does instead is UNKNOWN until played. A mod's state machine that adds a problem its game copy does not
 have (a link to no state, a machine with states and no start) does not build (`mod.check_fsm`).
 `riftstone fsm X --model M.json [--level N]` writes one machine as a NYR-Lang formal model
-(`<path> formal fsm M.json`); `tools/fsm_crosscheck.py` has NYR-Lang's checker
+(`nyrc formal fsm M.json`); `tools/fsm_crosscheck.py` has NYR-Lang's checker
 explore every machine and compares its proofs with `fsmcheck`.
 
 ## ITL — the item list (`src/riftstone/itl.py`, `items.py`, `itemstats.py`)

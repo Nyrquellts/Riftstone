@@ -4,14 +4,11 @@ rem or run it from a terminal:  Riftstone.cmd <command> ...   (Riftstone.cmd --h
 setlocal EnableExtensions DisableDelayedExpansion
 set "RIFTSTONE_ROOT=%~dp0"
 set "RIFTSTONE_LAUNCH_DIR=%~dp0"
-set "PYTHONPATH=%RIFTSTONE_ROOT%src;%PYTHONPATH%"
+set "PYTHONPATH=%RIFTSTONE_ROOT%src"
 set "PYTHONUTF8=1"
 set "PYTHONUNBUFFERED=1"
-set "RS_PY="
-where py >nul 2>nul && set "RS_PY=py -3"
-if not defined RS_PY (where python >nul 2>nul && set "RS_PY=python")
-if not defined RS_PY if exist "%LOCALAPPDATA%\Programs\Python\Python313\python.exe" set "RS_PY="%LOCALAPPDATA%\Programs\Python\Python313\python.exe""
-if not defined RS_PY (
+call "%~dp0src\riftstone\data\toolkit-python.cmd"
+if not defined RS_EXE (
   echo Riftstone needs Python 3.11 or newer: https://www.python.org/downloads/
   echo Tick "Add python.exe to PATH" during setup, then try again.
   pause
@@ -19,7 +16,7 @@ if not defined RS_PY (
 )
 set "RIFTSTONE_LAUNCHER=1"
 if "%~1"=="" goto :menu
-%RS_PY% -B -m riftstone %*
+"%RS_EXE%" %RS_ARGS% -P -B -m riftstone %*
 set "RC=%errorlevel%"
 rem Files or a folder dragged onto this file: keep the answer on screen (a command such as doctor is not a path).
 if exist "%~1" (
@@ -69,12 +66,12 @@ goto :menu
 echo.
 echo   Studio opens in your browser. Close this window, or press Ctrl+C here, to stop it.
 echo.
-%RS_PY% -B -m riftstone studio
+"%RS_EXE%" %RS_ARGS% -P -B -m riftstone studio
 goto :again
 
 :m_doctor
 cls
-%RS_PY% -B -m riftstone doctor
+"%RS_EXE%" %RS_ARGS% -P -B -m riftstone doctor
 goto :again
 
 :m_features
@@ -82,17 +79,17 @@ cls
 echo.
 echo   Features ^(plugins^). Close the game first.  ON is read the next time the game starts.
 echo.
-%RS_PY% -B -m riftstone plugins menu
+"%RS_EXE%" %RS_ARGS% -P -B -m riftstone plugins menu
 goto :again
 
 :m_last
 cls
-%RS_PY% -B -m riftstone playtest
+"%RS_EXE%" %RS_ARGS% -P -B -m riftstone playtest
 goto :again
 
 :m_help
 cls
-%RS_PY% -B -m riftstone --help
+"%RS_EXE%" %RS_ARGS% -P -B -m riftstone --help
 goto :again
 
 :again

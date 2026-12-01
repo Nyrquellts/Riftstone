@@ -15,12 +15,16 @@ from __future__ import annotations
 
 import configparser
 import hashlib
+import json
 import os
 import re
 import shutil
+import stat
 import struct
 import sys
+import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from .errors import FormatError, RiftError
@@ -1104,17 +1108,121 @@ def _digest(path: Path) -> str | None:
 
 
 _BACKUP_NAME = re.compile(r"\d{8}-\d{6}(-[\w-]+)?")          # the stamp a backup folder is named by
+_BACKUP_MARKER = ".riftstone-backup.json"
+_BACKUP_SCHEMA = "riftstone-save-folder/v1"
+
+
+def _plain_entry(path: Path, file_type):
+    info = path.stat(follow_symlinks=False)
+    if file_type(info.st_mode) and not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return info
+    return None
+
+
+def _file_signature(path: Path):
+    info = _plain_entry(path, stat.S_ISREG)
+    if info is not None and info.st_ino:
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+    return None
 
 
 def _backups(account: Path) -> list[Path]:
-    """An account's backup folders, oldest first: only the stamp-named folders, never a link or junction.  A
-    folder of the owner's own there is not a backup: it was counted as the newest, and pruned."""
+    """A save account's timestamped folders, oldest first, excluding links and junctions."""
     try:
-        return sorted((d for d in account.iterdir() if _BACKUP_NAME.fullmatch(d.name) and d.is_dir()
-                       and not d.is_symlink() and not getattr(d, "is_junction", lambda: False)()),
+        return sorted((d for d in account.iterdir() if _BACKUP_NAME.fullmatch(d.name)
+                       and _plain_entry(d, stat.S_ISDIR) is not None),
                       key=lambda d: d.name)
     except OSError:
         return []
+
+
+def _record_save_backup(folder: Path, files: dict[str, str]) -> None:
+    try:
+        info = _plain_entry(folder, stat.S_ISDIR)
+        if info is None or not info.st_ino or "DDDA.sav" not in files:
+            return
+        with (folder / _BACKUP_MARKER).open("x", encoding="utf-8") as marker:
+            json.dump({"schema": _BACKUP_SCHEMA, "folder": [info.st_dev, info.st_ino], "files": files}, marker)
+    except OSError:
+        # The saved files still exist. Without a valid marker this backup is never rotated.
+        pass
+
+
+def _owned_save_backup(folder: Path):
+    """Return verified file identities only if the entire folder is an unchanged backup we created."""
+    try:
+        info = _plain_entry(folder, stat.S_ISDIR)
+        marker = folder / _BACKUP_MARKER
+        marker_signature = _file_signature(marker)
+        if info is None or not info.st_ino or marker_signature is None or marker_signature[2] > 1 << 20:
+            return None
+        record = json.loads(marker.read_bytes())
+        if (not isinstance(record, dict) or set(record) != {"schema", "folder", "files"}
+                or record["schema"] != _BACKUP_SCHEMA or record["folder"] != [info.st_dev, info.st_ino]):
+            return None
+        hashes = record["files"]
+        if not isinstance(hashes, dict) or "DDDA.sav" not in hashes or _BACKUP_MARKER in hashes:
+            return None
+        entries = {file.name: file for file in folder.iterdir()}
+        if set(entries) != set(hashes) | {_BACKUP_MARKER}:
+            return None
+        verified = {_BACKUP_MARKER: marker_signature}
+        for name, digest in hashes.items():
+            file = entries[name]
+            identity = _file_signature(file)
+            if (identity is None or identity[2] > 64 << 20 or not isinstance(digest, str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", digest) or _digest(file) != digest
+                    or _file_signature(file) != identity):
+                return None
+            verified[name] = identity
+        return (info.st_dev, info.st_ino), verified
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+def _prune_save_backups(account: Path, backups: list[Path], keep: int) -> None:
+    if keep <= 0:
+        return
+    try:
+        if _plain_entry(account, stat.S_ISDIR) is None or _plain_entry(account.parent, stat.S_ISDIR) is None:
+            return
+    except OSError:
+        return
+    owned = [(folder, record) for folder in backups if (record := _owned_save_backup(folder)) is not None]
+    for folder, (owner, files) in owned[:-keep]:
+        try:
+            info = _plain_entry(folder, stat.S_ISDIR)
+            if info is None or (info.st_dev, info.st_ino) != owner:
+                continue
+            if {entry.name for entry in folder.iterdir()} != set(files):
+                continue
+            if any(_file_signature(folder / name) != identity for name, identity in files.items()):
+                continue
+            for name in [name for name in files if name != _BACKUP_MARKER] + [_BACKUP_MARKER]:
+                path = folder / name
+                if _file_signature(path) != files[name]:
+                    break
+                path.unlink()
+            else:
+                folder.rmdir()
+        except OSError:
+            continue
+
+
+def _matches_legacy_save_backup(folder: Path, sources: list[Path]) -> bool:
+    """Only deduplicate an unmarked backup when every intended file was already copied."""
+    try:
+        entries = {file.name: file for file in folder.iterdir()}
+        if set(entries) != {source.name for source in sources}:
+            return False
+        for source in sources:
+            copy = entries[source.name]
+            digest = _digest(source)
+            if digest is None or _plain_entry(copy, stat.S_ISREG) is None or _digest(copy) != digest:
+                return False
+        return True
+    except OSError:
+        return False
 
 
 def list_save_backups(root: Path | None = None) -> list[dict]:
@@ -1127,7 +1235,7 @@ def list_save_backups(root: Path | None = None) -> list[dict]:
         return []
     for account in accounts:
         for b in _backups(account):
-            files = [f for f in b.iterdir() if f.is_file()]
+            files = [f for f in b.iterdir() if f.name != _BACKUP_MARKER and f.is_file()]
             out.append({"account": account.name, "stamp": b.name, "path": b, "files": len(files),
                         "size": sum(f.stat().st_size for f in files),
                         "has_save": (b / "DDDA.sav").is_file()})
@@ -1150,22 +1258,68 @@ def backup_saves(remotes: list[Path] | None = None, root: Path | None = None, ke
         account = remote.parent.parent.name if remote.parent.name == DDDA_APP else "other"
         target = root / account
         existing = _backups(target)
-        if existing and _digest(existing[-1] / "DDDA.sav") == digest:
+        sources = []
+        for source in remote.iterdir():
+            if source.name == _BACKUP_MARKER:
+                continue
+            info = _plain_entry(source, stat.S_ISREG)
+            if info is not None and info.st_size <= 64 << 20:
+                sources.append(source)
+        if sav not in sources:
             continue
-        dest = target / (stamp or time.strftime("%Y%m%d-%H%M%S"))
-        n = 0
-        while dest.exists():
-            n += 1
-            dest = target / f"{stamp or time.strftime('%Y%m%d-%H%M%S')}-{n}"
-        dest.mkdir(parents=True)
-        for f in remote.iterdir():
-            if f.is_file() and f.stat().st_size <= 64 << 20:
-                shutil.copy2(f, dest / f.name)
+        if existing:
+            latest = existing[-1]
+            if (_digest(latest / "DDDA.sav") == digest and
+                    (_owned_save_backup(latest) is not None or _matches_legacy_save_backup(latest, sources))):
+                continue
+        target.mkdir(parents=True, exist_ok=True)
+        started = stamp or time.strftime("%Y%m%d-%H%M%S")
+        for n in range(1000):
+            dest = target / (started if n == 0 else f"{started}-{n}")
+            try:
+                dest.mkdir()
+            except FileExistsError:
+                continue
+            break
+        else:
+            raise RiftError(f"too many save backups named {started} in {target}")
+        files = {}
+        for source in sources:
+            copied = dest / source.name
+            shutil.copy2(source, copied)
+            files[source.name] = _digest(copied)
+        if all(files.values()):
+            _record_save_backup(dest, files)
         made.append(dest)
         existing.append(dest)
-        for old in existing[:-keep] if keep > 0 else []:
-            shutil.rmtree(old, ignore_errors=True)
+        _prune_save_backups(target, existing, keep)
     return made
+
+
+@contextmanager
+def staged_save_file(folder: Path):
+    """Reserve a private same-directory file and clean up only that file."""
+    fd, name = tempfile.mkstemp(prefix=".riftstone-save-", suffix=".tmp", dir=folder)
+    temporary = Path(name)
+    try:
+        created = os.fstat(fd)
+    finally:
+        os.close(fd)
+    try:
+        yield temporary
+    finally:
+        try:
+            current = _plain_entry(temporary, stat.S_ISREG)
+        except FileNotFoundError:
+            current = None
+        if (current is not None and created.st_ino
+                and (current.st_dev, current.st_ino) == (created.st_dev, created.st_ino)):
+            try:
+                temporary.unlink(missing_ok=True)
+            except PermissionError:
+                # Windows copy metadata can make an owned stage read-only.
+                temporary.chmod(stat.S_IWRITE | stat.S_IREAD)
+                temporary.unlink(missing_ok=True)
 
 
 def restore_save(backup: Path, remote: Path, game_running: bool) -> Path:
@@ -1178,16 +1332,20 @@ def restore_save(backup: Path, remote: Path, game_running: bool) -> Path:
         raise RiftError(f"{backup} has no DDDA.sav")
     if not remote.is_dir():
         raise RiftError(f"{remote} is not a save folder")
-    aside = backup.parent / (time.strftime("%Y%m%d-%H%M%S") + "-before-restore")
-    aside.mkdir(parents=True, exist_ok=False)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    aside = backup.parent / (stamp + "-before-restore")
+    try:
+        aside.mkdir()
+    except FileExistsError:
+        aside = Path(tempfile.mkdtemp(prefix=stamp + "-", suffix="-before-restore", dir=backup.parent))
     for f in remote.iterdir():
-        if f.is_file():
+        if f.name != _BACKUP_MARKER and f.is_file():
             shutil.copy2(f, aside / f.name)
     for f in backup.iterdir():
-        if f.is_file():
-            tmp = remote / (f.name + ".riftstone-tmp")
-            shutil.copy2(f, tmp)
-            os.replace(tmp, remote / f.name)
+        if f.name != _BACKUP_MARKER and f.is_file():
+            with staged_save_file(remote) as tmp:
+                shutil.copy2(f, tmp)
+                os.replace(tmp, remote / f.name)
     return aside
 
 

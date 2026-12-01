@@ -1,4 +1,8 @@
-# NryQ // Riftstone
+# NyrQ // Riftstone
+
+[Download the full Riftstone Toolkit 1.0.9](https://github.com/Nyrquellts/Riftstone/releases/tag/toolkit-v1.0.9) for the mod editor, browser Studio and audio tools.
+
+**Already using Player or Toolkit 1.0.1?** Close Dark Arisen and copy your saves and backups to a separate folder. Those two releases shipped the same native backup plugin, which can prune unrelated files in its backup folder. With the game closed, move `riftstone/plugins/save_backup.asi` out of the game folder before playing again. Installing the authoring Toolkit leaves that old native plugin in place.
 
 [![Discord — Bug Reports & Community](https://img.shields.io/badge/Discord-Bug%20Reports%20%26%20Community-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/xSY8kyECKt) [![Status: Alpha](https://img.shields.io/badge/status-ALPHA-00f0ff?style=for-the-badge)](#) [![License: MIT](https://img.shields.io/badge/License-MIT-3fb950?style=for-the-badge)](LICENSE)
 
@@ -18,16 +22,17 @@ reads and rewrites files in the copy of the game *you own*, on your own machine.
 
 ## What it does
 
+For a fresh Python/HTML Toolkit installation, see the [Toolkit guide](docs/toolkit.md). It lists the authoring tools in the full ZIP and the native features that require a separate Player installation.
+
 **1. Modernizes Dark Arisen** — a drop-in loader (`dinput8.dll`) plus native plugins that lift old engine
 limits. **The loader and plugins never modify your game files** — your mods load from an overlay folder,
 and `nativePC` is left untouched: since 1.0.1 Dark Arisen mods install only through that overlay.
-Since 1.0.3 the player package ships every gameplay feature below **switched off** (the crash guards and the
-save backup are on); `Riftstone - Start Here.cmd` turns each one on when you want it.
+Player feature availability and defaults depend on its release. `Riftstone - Start Here.cmd` shows the features installed in your game.
 
 - **Bigger battles** — the engine's hard 10-enemy limit becomes **30 by default, up to 64**.
 - **Pawn inclination lock** — Come! / Help! / Go! stop dragging your main pawn toward Guardian.
 - **Free out-of-combat sprint** — no stamina drain while you're not in a fight.
-- **Less pop-in**, **longer draw distance**, a **six-skill Warrior**, and automatic **save backups**.
+- **Less pop-in**, **longer draw distance** and a **six-skill Warrior**.
 - **Missing-texture guard** — a missing texture draws a neutral placeholder and is logged instead of
   crashing to desktop (catches a common crash, not all of them).
 - **Archive guard** (1.0.1) — when the game asks for a file before its archive has been read (a skipped
@@ -100,7 +105,7 @@ dyes, all generated from *your own* DDO files. See [docs/ddo-solo.md](docs/ddo-s
 
 ## Requirements
 
-- **Dragon's Dogma: Dark Arisen** (Steam, PC) — a legit copy. Please support the devs.
+- **Your own PC game files** for game-specific authoring. The Toolkit accepts either a detected Steam copy or a compatible client folder that you select. Native Player compatibility depends on the executable build.
 - **Windows 10/11 (64-bit)**. No Visual C++ Redistributable is needed: the loader and plugins import only
   functions Windows 7 already has, from Windows' own DLLs.
 - **Python 3.11+** — only for the toolkit/Studio; the player package needs no Python.

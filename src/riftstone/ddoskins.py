@@ -17,7 +17,7 @@ variant; sources.py) and never the textures: the player's Riftstone makes them a
 player's own client (package.py).
 
 Reads the client through Riftstone's own ARCC reader (the client ``find_game('ddo')`` finds), else through
-the ``ddon`` toolkit (``<path>``, or $DDON_HOME\\src).  Standard library only; the block
+the optional ``ddon`` Python package (installed normally, or in DDON_HOME/src). Standard library only; the block
 (de)compression below is plain Python.
 """
 from __future__ import annotations
@@ -57,15 +57,20 @@ def names_online(source: str) -> bool:
 
 
 def ddon_arc():
-    home = Path(os.environ.get("DDON_HOME", r"<path>"))
-    if str(home / "src") not in sys.path:
-        sys.path.insert(0, str(home / "src"))
+    configured = os.environ.get("DDON_HOME")
+    src = Path(configured).expanduser().resolve() / "src" if configured else None
+    added = src is not None and (src / "ddon").is_dir() and str(src) not in sys.path
+    if added:
+        sys.path.insert(0, str(src))
     try:
         from ddon import arc as darc  # type: ignore
         from ddon import paths as dpaths  # type: ignore
     except ImportError:
-        raise RiftError(f"Dragon's Dogma Online's client was not found (set RIFTSTONE_DDO to its folder); the ddon "
-                        f"toolkit is not under {home}\\src either") from None
+        raise RiftError("Select the DDO game client using RIFTSTONE_DDO, or install the optional ddon "
+                        "Python package or point DDON_HOME at the toolkit containing src/ddon.") from None
+    finally:
+        if added:
+            sys.path.remove(str(src))
     return darc, dpaths
 
 

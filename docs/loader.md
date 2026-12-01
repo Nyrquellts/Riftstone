@@ -74,7 +74,7 @@ other mod (`test\old_dinput8.cpp`).
 `loader remove` restores it. Installed mods move between direct and overlay
 mode automatically. Installing over an older loader keeps every value you set in
 `riftstone_loader.ini` and adds the new settings with their defaults. For DDO:
-`ddon.cmd runtime install --yes` in `<path>`.
+`ddon.cmd runtime install --yes` in the folder of your separate DDO toolkit, if installed.
 
 `riftstone_loader.ini` (next to `DDDA.exe`) is commented; `native/loader/riftstone_loader.ini` is the
 template, with the sections `[loader]`, `[guard]`, `[live]`, `[memory]`, `[d3d9]`, `[overlay]` (the in-game
