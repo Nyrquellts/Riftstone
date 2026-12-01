@@ -14,7 +14,7 @@
 //   the same for one more look, and its header and checksum say it is complete, it is copied to
 //   <Folder>\<account>\DDDA_<date>_<time>.sav (the save's own time; Folder defaults to
 //   %LOCALAPPDATA%\Riftstone\saves), unless the newest copy already holds the same bytes.  The newest
-//   Keep copies stay, plus the save each of the last KeepSessions game sessions started from
+//   Keep verified copies stay (legacy/unverified files are preserved), plus the save each of the last KeepSessions game sessions started from
 //   (sessions.txt).  Nothing is written next to the save, so Steam Cloud never sees the copies.
 //   `riftstone saves list` / `riftstone saves restore` put one back.
 //
@@ -25,6 +25,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include "save_retention.h"
 
 #include <stdarg.h>
 #include <stdint.h>
@@ -302,76 +303,9 @@ bool SameBytes(const std::wstring& path, const std::vector<uint8_t>& data) {
     return ReadWhole(path, other, SAVE_SIZE) && other == data;
 }
 
-// Writes the copy under a .tmp name, then renames it.  Returns 0, or the Windows error.
-DWORD WriteCopy(const std::wstring& dir, const std::wstring& name, const std::vector<uint8_t>& data,
-                const FILETIME& written) {
-    std::wstring tmp = dir + L"\\" + name + L".tmp", final = dir + L"\\" + name;
-    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return GetLastError();
-    DWORD w = 0, err = 0;
-    if (!WriteFile(h, data.data(), (DWORD)data.size(), &w, nullptr) || w != data.size() || !FlushFileBuffers(h))
-        err = GetLastError() ? GetLastError() : ERROR_WRITE_FAULT;
-    SetFileTime(h, nullptr, nullptr, &written);  // the copy carries the save's own time
-    CloseHandle(h);
-    if (!err && !MoveFileExW(tmp.c_str(), final.c_str(), MOVEFILE_WRITE_THROUGH)) err = GetLastError();
-    if (err) DeleteFileW(tmp.c_str());
-    return err;
-}
-
-// The copies the last `count` sessions started from: the last word of each line of sessions.txt.
-std::set<std::wstring> SessionStarts(const std::wstring& dir, int count) {
-    std::vector<uint8_t> text;
-    std::vector<std::wstring> names;
-    if (count > 0 && ReadWhole(dir + L"\\sessions.txt", text, 1 << 20)) {
-        size_t start = 0;
-        for (size_t i = 0; i <= text.size(); i++) {
-            if (i < text.size() && text[i] != '\n') continue;
-            size_t end = i;
-            while (end > start && (text[end - 1] == '\r' || text[end - 1] == ' ' || text[end - 1] == '\t')) end--;
-            size_t word = end;
-            while (word > start && text[word - 1] != ' ' && text[word - 1] != '\t') word--;
-            if (word < end) names.push_back(std::wstring(text.begin() + word, text.begin() + end));
-            start = i + 1;
-        }
-    }
-    std::set<std::wstring> keep;
-    for (size_t i = names.size() > (size_t)count ? names.size() - count : 0; i < names.size(); i++) keep.insert(names[i]);
-    return keep;
-}
-
-void AppendSession(const std::wstring& dir, const std::wstring& name) {
-    SYSTEMTIME t;
-    GetLocalTime(&t);
-    char line[160];
-    int n = _snprintf_s(line, sizeof line, _TRUNCATE, "%04u-%02u-%02u %02u:%02u:%02u  %S\r\n", t.wYear, t.wMonth, t.wDay,
-                        t.wHour, t.wMinute, t.wSecond, name.c_str());
-    HANDLE h = CreateFileW((dir + L"\\sessions.txt").c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
-                           FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return;
-    DWORD w;
-    WriteFile(h, line, (DWORD)n, &w, nullptr);
-    CloseHandle(h);
-}
-
 void Prune(const std::wstring& dir) {
-    std::vector<std::wstring> names = Copies(dir);
-    std::set<std::wstring> keep = SessionStarts(dir, g_set.keepSessions);
-    size_t first = names.size() > (size_t)g_set.keep ? names.size() - g_set.keep : 0;
-    int removed = 0;
-    for (size_t i = 0; i < first; i++) {
-        if (keep.count(names[i])) continue;
-        if (DeleteFileW((dir + L"\\" + names[i]).c_str())) removed++;
-    }
-    if (removed) Log("  removed %d older cop%s (keeping the newest %d and session starts)", removed, removed == 1 ? "y" : "ies", g_set.keep);
-}
-
-void RemoveTemps(const std::wstring& dir) {
-    WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW((dir + L"\\DDDA_*.sav.tmp").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return;
-    do DeleteFileW((dir + L"\\" + fd.cFileName).c_str());
-    while (FindNextFileW(h, &fd));
-    FindClose(h);
+    const size_t removed = save_retention::Prune(dir, Copies(dir), g_set.keep, g_set.keepSessions);
+    if (removed) Log("  removed %zu verified older copies", removed);
 }
 
 // ---- watching ---------------------------------------------------------------------------------
@@ -381,11 +315,16 @@ struct Watch {
     int tries = 0;
 };
 std::map<std::wstring, Watch> g_watch;
-std::set<std::wstring> g_started;  // accounts whose session start is recorded
+// A pending pin retains the original session start across a locked index and later saves.
+std::map<std::wstring, std::wstring> g_sessionStarts;  // recorded entries have an empty value
 bool g_toldNoSave = false;
 
 // One look at a save: a change is copied once it has stayed the same for a second look.
 void Look(const Target& t) {
+    const auto dir = g_set.folder + L"\\" + t.account;
+    auto pin = g_sessionStarts.find(t.account);
+    if (pin != g_sessionStarts.end() && !pin->second.empty() && save_retention::AppendSession(dir, pin->second))
+        pin->second.clear();
     Watch& w = g_watch[t.path];
     WIN32_FILE_ATTRIBUTE_DATA a;
     if (!GetFileAttributesExW(t.path.c_str(), GetFileExInfoStandard, &a)) return;
@@ -413,13 +352,11 @@ void Look(const Target& t) {
         }
         return;
     }
-    std::wstring dir = g_set.folder + L"\\" + t.account;
     if (!MakeDirs(dir)) {
         if (w.tries++ == 0) Log("cannot create %S (%lu)", dir.c_str(), GetLastError());
         return;
     }
-    bool first = !g_started.count(t.account);
-    if (first) RemoveTemps(dir);
+    bool first = pin == g_sessionStarts.end();
     std::vector<std::wstring> copies = Copies(dir);
     std::wstring name;
     if (!copies.empty() && SameBytes(dir + L"\\" + copies.back(), data)) {
@@ -434,23 +371,31 @@ void Look(const Target& t) {
                 if (SameBytes(full, data)) name = candidate;
                 continue;
             }
-            err = WriteCopy(dir, candidate, data, a.ftLastWriteTime);
+            bool tracked = false;
+            err = save_retention::WriteCopy(dir, candidate, data, a.ftLastWriteTime, tracked);
+            if (err == ERROR_FILE_EXISTS || err == ERROR_ALREADY_EXISTS) {
+                err = 0;  // A final name or a temp name is occupied. Preserve it and try a suffix.
+                continue;
+            }
             if (!err) {
                 name = candidate;
+                if (!tracked) Log("  ownership receipt unavailable; keeping this copy indefinitely");
                 Log("%S: saved a copy, %S", t.account.c_str(), name.c_str());
             }
         }
         if (name.empty()) {
+            if (!err) err = ERROR_ALREADY_EXISTS;
             if (w.tries++ == 0) Log("%S: cannot write a copy in %S (%lu); trying again", t.account.c_str(), dir.c_str(), err);
             if (w.tries >= 50) w.done = true;
             return;
         }
     }
     if (first) {
-        AppendSession(dir, name);
-        g_started.insert(t.account);
+        pin = g_sessionStarts.emplace(t.account, name).first;
+        if (save_retention::AppendSession(dir, name)) pin->second.clear();
+        else Log("  session start pending; will retry the index");
     }
-    Prune(dir);
+    if (!g_set.keepSessions || pin->second.empty()) Prune(dir);
     w.done = true;
 }
 

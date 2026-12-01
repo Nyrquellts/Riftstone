@@ -109,6 +109,8 @@ dyes, all generated from *your own* DDO files. See [docs/ddo-solo.md](docs/ddo-s
 
 Player and Studio 1.0.7 was withdrawn from the public Nexus Files tab after antivirus detections. The source updates here do not provide antivirus clearance for that download. [Nexus file history](https://www.nexusmods.com/dragonsdogma/mods/1174?tab=files)
 
+The 1.0.9 source changes how Studio cleans up its self-test files and how the save-backup plugin rotates old backups. Studio creates a new private test folder. Backup rotation verifies ownership and contents before removing a snapshot. Legacy and edited saves are preserved. When the session index cannot be read and session pins are enabled, rotation pauses. [Backup behavior and tests](native/plugins/save_backup/README.md)
+
 If you previously installed that version and want to roll back, close the game and restore your pre-install backup. If Start Here preserved another mod's loader, first compare the active `dinput8.dll` against the packaged `riftstone\loader\dinput8.dll`. When the bytes match, move the active copy into a backup folder. Restore `dinput8_chain.dll` under its original name only if you have confirmed it belongs to the original mod. Keep both files if ownership is unclear. Keep your saves, overlays and settings.
 
 ## Use the toolkit

@@ -1,6 +1,7 @@
 // RiftstoneStudio.exe: with no arguments the window; with arguments a command line that does what the window does
 // (and the tests' batch mode). It writes to the console it was started from, or to the pipe a caller gave it.
 #include "studio.h"
+#include "test_directory.h"
 
 #include <shellapi.h>
 
@@ -416,31 +417,10 @@ struct Steps {
     }
 };
 
-bool WriteText(const wstring& path, const std::string& text) {
-    wstring e;
-    return MakeDirs(ParentDir(path)) && WriteFileAtomic(path, text, e);
-}
-
 std::string ReadText(const wstring& path) {
     std::string s;
     ReadFileBytes(path, s);
     return s;
-}
-
-void RemoveTree(const wstring& dir) {
-    WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW(JoinPath(dir, L"*").c_str(), &fd);
-    if (h != INVALID_HANDLE_VALUE) {
-        do {
-            wstring n = fd.cFileName;
-            if (n == L"." || n == L"..") continue;
-            wstring p = JoinPath(dir, n);
-            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) RemoveTree(p);
-            else DeleteFileW(p.c_str());
-        } while (FindNextFileW(h, &fd));
-        FindClose(h);
-    }
-    RemoveDirectoryW(dir.c_str());
 }
 
 int Selftest(HINSTANCE inst, const wstring& standIn, bool keep) {
@@ -448,23 +428,32 @@ int Selftest(HINSTANCE inst, const wstring& standIn, bool keep) {
     if (GameRunning())
         return Fail(wstring(kGameTitle) + L" is running: the selftest works in a stand-in folder, but Studio refuses "
                     L"to switch features while any DDDA.exe runs; close the game and run it again");
-    wchar_t tmp[MAX_PATH];
-    GetTempPathW(MAX_PATH, tmp);
-    wstring root = JoinPath(tmp, L"RiftstoneStudio-selftest-" + std::to_wstring(GetCurrentProcessId()));
-    RemoveTree(root);
+    TestDirectory scratch;
+    if (!scratch.create()) return Fail(L"could not create a fresh private test directory");
+    const wstring root = scratch.path();
+    for (const wchar_t* dir : {L"DDDA", L"DDDA\\nativePC", L"DDDA\\nativePC\\rom", L"DDDA\\riftstone",
+                              L"DDDA\\riftstone\\plugins", L"DDDA\\riftstone\\plugins\\off"}) {
+        if (!scratch.add(dir)) {
+            scratch.cleanup({});
+            return Fail(L"could not reserve the test fixture directories");
+        }
+    }
     wstring game = JoinPath(root, L"DDDA");
-    MakeDirs(JoinPath(game, L"nativePC\\rom"));
     wstring exe = standIn.empty() ? JoinPath(ExeDir(), L"fake_ddda.exe") : standIn;
     bool haveStandIn = FileExists(exe);
-    if (haveStandIn) CopyFileW(exe.c_str(), JoinPath(game, L"DDDA.exe").c_str(), FALSE);
-    else WriteText(JoinPath(game, L"DDDA.exe"), "not a program");
-    WriteText(JoinPath(game, L"riftstone\\plugins\\enemy_cap.dll"), "stand-in");
-    WriteText(JoinPath(game, L"riftstone\\plugins\\enemy_cap.ini"),
-              "; Riftstone enemy cap\r\n[enemy_cap]\r\n; how many enemies at once (10 to 64)\r\nslots = 30\r\n");
-    WriteText(JoinPath(game, L"riftstone\\plugins\\off\\free_sprint.dll"), "stand-in");
-    WriteText(JoinPath(game, L"riftstone\\plugins\\off\\free_sprint.ini"), "[sprint]\nmode = out_of_battle\nwho = party\n");
-    WriteText(JoinPath(game, L"riftstone_loader.ini"), "[overlay]\r\nenabled = 1\r\nkey = Insert\r\n");
-    WriteText(JoinPath(game, L"riftstone\\runtime-state.ini"), "[safe_mode]\r\non=1\r\n[session]\r\nearly_crashes=2\r\n");
+    bool ready = haveStandIn ? CopyFileW(exe.c_str(), JoinPath(game, L"DDDA.exe").c_str(), TRUE) != 0 :
+                              WriteNewTestFile(JoinPath(game, L"DDDA.exe"), "not a program");
+    const std::pair<const wchar_t*, const char*> files[] = {
+        {L"riftstone\\plugins\\enemy_cap.dll", "stand-in"},
+        {L"riftstone\\plugins\\enemy_cap.ini", "; Riftstone enemy cap\r\n[enemy_cap]\r\n; how many enemies at once (10 to 64)\r\nslots = 30\r\n"},
+        {L"riftstone\\plugins\\off\\free_sprint.dll", "stand-in"},
+        {L"riftstone\\plugins\\off\\free_sprint.ini", "[sprint]\nmode = out_of_battle\nwho = party\n"},
+        {L"riftstone_loader.ini", "[overlay]\r\nenabled = 1\r\nkey = Insert\r\n"},
+        {L"riftstone\\runtime-state.ini", "[safe_mode]\r\non=1\r\n[session]\r\nearly_crashes=2\r\n"}
+    };
+    for (const auto& [path, text] : files)
+        if (ready) ready = WriteNewTestFile(JoinPath(game, path), text);
+    if (!ready) return Fail(L"could not initialize the fixture; retained " + root);
 
     Found f = FindGame(game, ExeDir());
     st.Check(f.root == NormalPath(game), L"the stand-in game folder is found", f.root, true);
@@ -498,7 +487,7 @@ int Selftest(HINSTANCE inst, const wstring& standIn, bool keep) {
 
     // The window, never shown: the smoke clicks through the pages and exports a profile from the Profiles page.
     wstring guiProfile = JoinPath(root, L"from-the-window.json"), log;
-    int gui = RunGuiSmoke(inst, game, guiProfile, log);
+    int gui = RunGuiSmoke(inst, game, guiProfile, log, true);
     st.Check(gui == 0, L"the window: pages, a switch, a slider and Export clicked through", log);
     std::string raw = ReadText(guiProfile);
     Profile fromGui;
@@ -560,7 +549,15 @@ int Selftest(HINSTANCE inst, const wstring& standIn, bool keep) {
         st.Check(started && exited && FromUtf8(marker) == NormalPath(game),
                  L"Launch starts DDDA.exe in its own folder", started ? FromUtf8(marker) : error, true);
     }
-    if (!keep) RemoveTree(root);
+    if (!keep && st.failed == 0) {
+        bool removed = scratch.cleanup({L"from-the-window.json", L"DDDA\\DDDA.exe", L"DDDA\\stand-in-started.txt",
+            L"DDDA\\riftstone_loader.ini", L"DDDA\\riftstone\\runtime-state.ini",
+            L"DDDA\\riftstone\\plugins\\enemy_cap.dll", L"DDDA\\riftstone\\plugins\\enemy_cap.ini",
+            L"DDDA\\riftstone\\plugins\\free_sprint.dll", L"DDDA\\riftstone\\plugins\\free_sprint.ini",
+            L"DDDA\\riftstone\\plugins\\off\\enemy_cap.dll", L"DDDA\\riftstone\\plugins\\off\\enemy_cap.ini",
+            L"DDDA\\riftstone\\plugins\\off\\free_sprint.dll", L"DDDA\\riftstone\\plugins\\off\\free_sprint.ini"});
+        st.Check(removed, L"cleanup removed only declared test fixtures", root);
+    } else Out(L"retained test directory: " + root);
     Out(std::to_wstring(st.passed) + L" passed, " + std::to_wstring(st.failed) + L" failed");
     return st.failed ? 1 : 0;
 }

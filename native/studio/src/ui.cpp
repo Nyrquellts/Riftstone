@@ -3,6 +3,7 @@
 // only as a critical marker. Every page is built into a display list (items) and a list of controls (ctls) from the
 // state; painting and hit testing read the same lists, so the tests can click a control by its name.
 #include "studio.h"
+#include "test_directory.h"
 #include "version.h"
 
 #include <commctrl.h>
@@ -2149,19 +2150,31 @@ int RunStudioWindow(HINSTANCE inst, const std::wstring& game, int show) {
 // The Graphics page on a config.ini of the smoke's own (LOCALAPPDATA pointed at a temporary folder, so the player's
 // is never read or written); enemy_cap and collision_cap are left as the steps found them.
 template <class Step, class Click, class Drawn>
-void SmokeGraphics(App& app, const wstring& game, Step& step, Click& click, Drawn& drawn) {
+void SmokeGraphics(App& app, const wstring& game, bool privateGame, Step& step, Click& click, Drawn& drawn) {
     wchar_t old[32768];
     DWORD had = GetEnvironmentVariableW(L"LOCALAPPDATA", old, 32768);
-    wchar_t tmp[MAX_PATH + 1];
-    GetTempPathW(MAX_PATH + 1, tmp);
-    wstring local = JoinPath(tmp, L"riftstone-studio-smoke-" + std::to_wstring(GetCurrentProcessId()));
-    wstring dir = JoinPath(local, L"CAPCOM\\DRAGONS DOGMA DARK ARISEN"), cfg = JoinPath(dir, L"config.ini");
+    TestDirectory scratch;
+    if (had >= std::size(old) || !scratch.create() || !scratch.add(L"CAPCOM") ||
+        !scratch.add(L"CAPCOM\\DRAGONS DOGMA DARK ARISEN")) {
+        scratch.cleanup({});
+        step(false, L"could not reserve a private graphics test directory");
+        return;
+    }
+    wstring local = scratch.path();
+    wstring cfg = JoinPath(local, L"CAPCOM\\DRAGONS DOGMA DARK ARISEN\\config.ini");
     wstring error;
-    MakeDirs(dir);
-    WriteFileAtomic(cfg, "[GRAPHICS]\r\nResolution=1920x1080\r\nCameraFov=0.000000\r\nViewRange=NORMAL\r\n", error);
-    SetEnvironmentVariableW(L"LOCALAPPDATA", local.c_str());
+    if (!WriteNewTestFile(cfg, "[GRAPHICS]\r\nResolution=1920x1080\r\nCameraFov=0.000000\r\nViewRange=NORMAL\r\n")) {
+        step(false, L"could not create the fresh graphics test configuration");
+        return;
+    }
+    if (!SetEnvironmentVariableW(L"LOCALAPPDATA", local.c_str())) {
+        scratch.cleanup({L"CAPCOM\\DRAGONS DOGMA DARK ARISEN\\config.ini"});
+        step(false, L"could not select the private graphics test configuration");
+        return;
+    }
     wstring enb = JoinPath(game, L"enbseries.ini");
-    bool ownEnb = !FileExists(enb) && WriteFileAtomic(enb, "[GLOBAL]\r\nUseEffect=true\r\n", error);
+    bool ownEnb = privateGame && WriteNewTestFile(enb, "[GLOBAL]\r\nUseEffect=true\r\n");
+    if (privateGame) step(ownEnb, L"reserved fresh ENB test fixture");
     step(click(L"nav:graphics") && app.page == GRAPHICS && app.gfx.configFound, L"Graphics opens on a stand-in config.ini");
     drawn(L"graphics");
     std::string text;
@@ -2201,10 +2214,8 @@ void SmokeGraphics(App& app, const wstring& game, Step& step, Click& click, Draw
         }
         app.Reload();
     }
-    DeleteFileW(cfg.c_str());
-    for (wstring d = dir; d.size() > local.size(); d = ParentDir(d)) RemoveDirectoryW(d.c_str());
-    RemoveDirectoryW(local.c_str());
     SetEnvironmentVariableW(L"LOCALAPPDATA", had && had < 32768 ? old : nullptr);
+    step(scratch.cleanup({L"CAPCOM\\DRAGONS DOGMA DARK ARISEN\\config.ini"}), L"private graphics fixture cleanup");
     app.gfx = ReadGraphics(game);
 }
 
@@ -2266,7 +2277,13 @@ void SmokeLive(App& app, Step& step, Click& click, Drawn& drawn) {
     app.haveLive = ReadLive(0, app.live, L"");
 }
 
-int RunGuiSmoke(HINSTANCE inst, const std::wstring& game, const std::wstring& profileOut, std::wstring& log) {
+int RunGuiSmoke(HINSTANCE inst, const std::wstring& game, const std::wstring& profileOut, std::wstring& log, bool privateGame) {
+    for (const auto& output : {profileOut, profileOut + L".zip"}) {
+        if (GetFileAttributesW(output.c_str()) != INVALID_FILE_ATTRIBUTES || GetLastError() != ERROR_FILE_NOT_FOUND) {
+            log = L"the smoke test needs fresh output filenames";
+            return 1;
+        }
+    }
     Com com;
     INITCOMMONCONTROLSEX icc{sizeof icc, ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&icc);
@@ -2343,7 +2360,6 @@ int RunGuiSmoke(HINSTANCE inst, const std::wstring& game, const std::wstring& pr
         Pump();
     }
     step(app.edit == nullptr && app.exportName == L"From the window", L"Enter keeps the typed name");
-    DeleteFileW(profileOut.c_str());
     step(click(L"export") && FileExists(profileOut), L"Export writes the profile");
     std::string raw;
     Profile p;
@@ -2353,7 +2369,7 @@ int RunGuiSmoke(HINSTANCE inst, const std::wstring& game, const std::wstring& pr
     step(click(L"import") && app.havePlan, L"Import shows its plan");
     drawn(L"profiles");
     step(click(L"cancel") && !app.havePlan, L"Cancel drops the plan");
-    SmokeGraphics(app, game, step, click, drawn);
+    SmokeGraphics(app, game, privateGame, step, click, drawn);
     SmokeLive(app, step, click, drawn);
     step(click(L"nav:pack") && app.page == PACK, L"Mod pack opens");
     step(click(L"packname") && app.edit != nullptr, L"the pack's name field opens for typing");
@@ -2365,7 +2381,6 @@ int RunGuiSmoke(HINSTANCE inst, const std::wstring& game, const std::wstring& pr
     step(app.edit == nullptr && app.packName == L"From the window", L"Enter keeps the pack's name");
     wstring zip = profileOut + L".zip";
     app.smokePack = zip;
-    DeleteFileW(zip.c_str());
     bool clicked = click(L"pack");
     if (app.loaderVer.empty()) step(clicked && !FileExists(zip), L"with no loader in the folder there is no pack");
     else step(clicked && FileExists(zip) && app.havePack && !app.pack.files.empty(), L"Export writes the pack");

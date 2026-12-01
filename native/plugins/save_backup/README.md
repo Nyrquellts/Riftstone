@@ -13,7 +13,13 @@ with `riftstone saves restore`. The file format, the folder layout and the proof
   copies. It never writes the save itself either; it only reads it, for a moment after the game has
   finished writing.
 - **What it keeps:** the newest 20 copies, plus the save each of the last 10 game sessions started
-  from (`sessions.txt`), so one bad session can always be undone. Each copy is 512 KB.
+  from (`sessions.txt`). Rotation counts only snapshots this version created and can verify. Each
+  copy is 512 KB. On NTFS a named stream records the original file identity, name and SHA-256.
+  Older backups, unrelated files, changed copies, hard links and abandoned temporary files are
+  preserved. A destination without working named streams still receives new backups. Those
+  copies accumulate until you remove them yourself. When session pins are enabled, a missing,
+  locked, incomplete or oversized session index defers rotation. New backups can still be written.
+  An empty, readable index has zero pins.
 - **Settings:** [`save_backup.ini`](save_backup.ini), next to the `.asi`: `Keep`, `KeepSessions`,
   `Folder`, `SaveFile`, `CheckSeconds`. `riftstone\logs\save_backup.log` records every copy.
 - **Code:** original, no third-party source.
@@ -53,7 +59,15 @@ native\plugins\save_backup\build.cmd
 python native\plugins\save_backup\test\run_tests.py
 ```
 
-The test loads the real `.asi` into a 32-bit stand-in game process, points it at a temporary Steam
+From an x86 Native Tools Command Prompt at the repository root, run the isolated backup
+rotation test. It compiles the production source, then runs the write and prune phases in
+separate test processes using a temporary folder on NTFS.
+
+```bat
+python -B native\plugins\save_backup\test\run_retention.py
+```
+
+The full integration test above loads the real `.asi` into a 32-bit stand-in game process, points it at a temporary Steam
 folder and a temporary Riftstone home, and writes saves the way the game does. It runs three game
 sessions and reads every copy back with `riftstone.saves`. It checks that:
 

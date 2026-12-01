@@ -256,7 +256,8 @@ wstring Widen(const char* s);
 // The window (ui.cpp).
 int RunStudioWindow(HINSTANCE inst, const std::wstring& game, int show);
 // Tests: the window built and never shown, clicked through with mouse messages; 0 when every step did what it should.
-int RunGuiSmoke(HINSTANCE inst, const std::wstring& game, const std::wstring& profileOut, std::wstring& log);
+int RunGuiSmoke(HINSTANCE inst, const std::wstring& game, const std::wstring& profileOut, std::wstring& log,
+                bool privateGame = false);
 // A page drawn into a bitmap and saved as PNG, never shown on screen.
 int RenderPage(HINSTANCE inst, const std::wstring& game, const std::wstring& page, const std::wstring& png, int width,
                int height, int dpi, std::wstring& log);
