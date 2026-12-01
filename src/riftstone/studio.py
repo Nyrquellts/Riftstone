@@ -117,7 +117,9 @@ class Studio:
     def switch(self, kind: str) -> None:
         if kind not in KINDS:
             raise RiftError(f"unknown game {kind!r}")
-        game = find_game(kind)
+        # Reuse the specific install displayed by the switcher, including a --game path.
+        self.games()
+        game = self._found.get(kind) or find_game(kind)
         workspace = default_workspace(game) if self.follow else self.workspace
         workspace.mkdir(parents=True, exist_ok=True)
         with self.lock:

@@ -9,9 +9,8 @@ shut-down Dragon's Dogma Online). Free, open-source (MIT), and it ships **zero C
 reads and rewrites files in the copy of the game *you own*, on your own machine.
 
 > ⚠️ **Alpha — early, in-progress release.** The modding toolkit is byte-for-byte proven on the whole
-> game, but the in-game plugins are still being playtested, so expect bugs and rough edges. It is
-> **non-destructive and fully reversible** — it never modifies your game files (mods load from an
-> overlay; delete three items and the game is exactly as it was), so it's safe to try.
+> game, but the in-game plugins are still being playtested, so expect bugs and rough edges.
+> Riftstone loads mods from an overlay. Back up existing loader files, settings and saves before installing or rolling back.
 >
 > 🐞 **Report bugs & get help on Discord:** https://discord.gg/xSY8kyECKt
 
@@ -108,18 +107,13 @@ dyes, all generated from *your own* DDO files. See [docs/ddo-solo.md](docs/ddo-s
 
 ## Install (players)
 
-Download the player package and unzip everything into your game folder (where `DDDA.exe` is). Then
-double-click **`Riftstone - Start Here.cmd`** (it needs no Python): **1** checks the install and says what
-to fix, **2** turns features on, one at a time (they start off; the save backup and the collision crash guard
-are on). Start the
-game: for about 12 seconds a small **RUNNING** notice shows in the top-right corner, and **Insert** opens
-the diagnostics panel. To uninstall, delete `dinput8.dll`, `riftstone_loader.ini`, the `riftstone` folder
-and the Start Here file. Want one feature only? Each is also a zip of its own on the release page
-(`Riftstone-Plugin-<name>-<version>.zip`, the loader and that feature): unzip it the same way, on its own or
-over the player package. `optional\ninput` holds Ninput, an experimental plugin host: it stays off unless you
-copy its `xinput1_3.dll` next to `DDDA.exe` (its README says more).
+Player and Studio 1.0.7 was withdrawn from the public Nexus Files tab after antivirus detections. The source updates here do not provide antivirus clearance for that download. [Nexus file history](https://www.nexusmods.com/dragonsdogma/mods/1174?tab=files)
+
+If you previously installed that version and want to roll back, close the game and restore your pre-install backup. If Start Here preserved another mod's loader, first compare the active `dinput8.dll` against the packaged `riftstone\loader\dinput8.dll`. When the bytes match, move the active copy into a backup folder. Restore `dinput8_chain.dll` under its original name only if you have confirmed it belongs to the original mod. Keep both files if ownership is unclear. Keep your saves, overlays and settings.
 
 ## Use the toolkit
+
+Toolkit 1.0.8 can update an existing 1.0.6 or 1.0.7 toolkit. Extract the update separately and run **Apply Toolkit Update**. The installer checks existing files and backs them up before replacing them. A fresh source checkout already contains the toolkit changes. In `Riftstone.cmd`, option **6** selects your Dark Arisen or Online client and, optionally, your Arrowgene assets folder. [Toolkit download and instructions](https://www.nexusmods.com/dragonsdogma/mods/1174?tab=files&file_id=4916)
 
 ```
 Riftstone.cmd             # a double-click works too: a menu (Studio, check my setup, features, logs)

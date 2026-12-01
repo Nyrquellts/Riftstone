@@ -1,0 +1,57 @@
+{
+  "Riftstone.cmd": {
+    "before": [
+      "03e94ca13d4ecd7d19b4895455a10c81f6192a9ff876cf37b17134b7812aad4e",
+      "29c07a329afff6936c51bf166ae5293da511274ef3f9de2525e1349e48b2f76e"
+    ],
+    "after": "03e94ca13d4ecd7d19b4895455a10c81f6192a9ff876cf37b17134b7812aad4e"
+  },
+  "pyproject.toml": {
+    "before": [
+      "54f7e912f06f7bcc6929a6d9a419cd348ae52bbe18153c93eb4c0a281ef6fe32",
+      "84b3d39af8215adfeed0a780aa0e043bf77748a22afe517dc2680f9b4d6a911a"
+    ],
+    "after": "ea562eacc7fba082c63def830f32bf935b40596f5d1f5096d0bfd7efff5e870b"
+  },
+  "src/riftstone/__init__.py": {
+    "before": [
+      "31ba12e07e8cff22fee0a4fc27ff1b98318eed03320bc2587330c935a59d9c0e",
+      "4b9a21ef2061598aff03a6664be10b7691c0f024c11f7e5d9c537a5bc137774a"
+    ],
+    "after": "61d43caddcf47d3c20cd5f993bf274118ba710d3fac3e298d0d083c42d21133b"
+  },
+  "src/riftstone/ddo.py": {
+    "before": [
+      "3a782ccb3919228d2715d6a3556bf1ae6ff83ae0540d7f1a49e08c5e3c20aead",
+      "c1d4392bac1df9635643f361c9b234194815c4af9d5d9a004c844feca7d62262"
+    ],
+    "after": "c1d4392bac1df9635643f361c9b234194815c4af9d5d9a004c844feca7d62262"
+  },
+  "src/riftstone/game.py": {
+    "before": [
+      "15375008e74d83b631077daaeebd00cea4022b318116bcace161dff940890ebd",
+      "2eec8d9ffe5feaf26369f77f5a33ce02ff6a911eec3ffbd4bc14e0cf13d7b83c"
+    ],
+    "after": "2eec8d9ffe5feaf26369f77f5a33ce02ff6a911eec3ffbd4bc14e0cf13d7b83c"
+  },
+  "src/riftstone/studio.py": {
+    "before": [
+      "53abca6c84ade20fe308b4500485124aea99a9ef8435d4cb46ad1d7861bf8f57",
+      "b4c8b677c03e9e20a64b99624faa6076cf4a1171c2c41897abc4c4b303bdb780"
+    ],
+    "after": "53abca6c84ade20fe308b4500485124aea99a9ef8435d4cb46ad1d7861bf8f57"
+  },
+  "src/riftstone/data/start_here.cmd": {
+    "before": [
+      "a0d8e5c44f83aca71df8e5f68a3bfd842f8e00102fb37d6b3858de15b0cc171f",
+      "b81732411596be186890efd9a618375a9b9faf9d5a2ab52bd7d5d886ee869ff3"
+    ],
+    "after": "e0effd47141decdeb6e67e90efcc5330b5b52ea1e6386e6ad817bedf3c5b6e88"
+  },
+  "src/riftstone/package.py": {
+    "before": [
+      "0e6f8e39d37d4bfc493a7785114ca99a6c61a477cc4b98f58fd7b7c6fd777e79"
+    ],
+    "after": "f436fa8ad4ee0e8e083a654993de2cfe962c927e457d220431ada088359de2ea"
+  }
+}

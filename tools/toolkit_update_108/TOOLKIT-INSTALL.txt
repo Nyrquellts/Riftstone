@@ -1,0 +1,27 @@
+Riftstone 1.0.8 | Python toolkit update for 1.0.6 and 1.0.7
+
+This updates the 1.0.6 toolkit source distribution or a copy updated to 1.0.7. If you only
+have Player, get the source from the official v1.0.6 release first:
+https://github.com/Nyrquellts/Riftstone/releases/tag/v1.0.6
+
+Close Studio. Extract this update to a separate folder. Open "Apply Toolkit
+Update.cmd" and paste your toolkit folder containing Riftstone.cmd and
+src. It checks every file before changing any and backs up the previous copies.
+If your toolkit files were edited, apply to a clean copy of v1.0.6 instead.
+To roll back this update, close Studio and copy the files from the backup
+folder it prints back to their matching paths within your toolkit.
+Run the updated Riftstone.cmd, press 6 and
+paste the game folder or the executable. Then press 1 to start Studio.
+The menu selections last for that launcher session. For future sessions, you
+can set RIFTSTONE_GAME to the client folder in your environment.
+
+Dark Arisen: select DDDA.exe beside nativePC/rom, including non-Steam folders.
+Online: select DDO.exe beside nativePC/rom. For server world tools, also select
+your own Arrowgene Files/Assets folder containing EnemySpawn.json. The server
+and client may be in completely different folders. For automatic discovery
+under a shared parent, set DDON_HOME. Relative AssetPath values in a supported
+Arrowgene config are resolved relative to that server instance's folder.
+
+An explicit client path stays selected when switching away and back in Studio.
+An invalid explicit folder produces an error instead of selecting another
+game. The standalone Dark Arisen EXE and native plugins are in the Player ZIP.

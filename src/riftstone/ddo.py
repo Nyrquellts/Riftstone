@@ -46,7 +46,7 @@ _STAGE_LIST = b"scr\\stage_list"
 # -- where the server's data lives ----------------------------------------------------------------
 def server_assets(game: Game) -> Path | None:
     """The asset folder the local DDO server reads: $RIFTSTONE_DDO_ASSETS, else the instance the DDO
-    toolkit (<path>) runs (server.json -> server-<build>\\Arrowgene.Ddon.config.json AssetPath),
+    toolkit runs (server.json -> server-<build>\\Arrowgene.Ddon.config.json AssetPath),
     else the server bundled with the client (nativePC\\Server\\Files\\Assets)."""
     if game.kind != "ddo":
         return None
@@ -66,6 +66,8 @@ def server_assets(game: Game) -> Path | None:
             p = Path(cfg["AssetPath"])
         except (OSError, ValueError, KeyError, TypeError, RecursionError):
             continue
+        if not p.is_absolute():
+            p = inst / p
         if p.is_dir():
             return p
     bundled = game.native / "Server" / "Files" / "Assets"
@@ -75,8 +77,8 @@ def server_assets(game: Game) -> Path | None:
 def need_assets(game: Game) -> Path:
     p = server_assets(game)
     if p is None or not (p / SPAWN_FILE).is_file():
-        raise RiftError("the local DDO server's asset folder was not found (set RIFTSTONE_DDO_ASSETS to its "
-                        "Files\\Assets folder, or set the server up with <path> server setup)")
+        raise RiftError("Select the local Arrowgene server's Files/Assets folder containing EnemySpawn.json "
+                        "using RIFTSTONE_DDO_ASSETS. Select the DDO game client separately using --game.")
     return p
 
 

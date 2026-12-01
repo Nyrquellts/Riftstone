@@ -34,8 +34,8 @@ rem passed to "call": call reads its line a second time, and a "%" or "^" in the
 setlocal EnableDelayedExpansion
 
 if not exist "!GAME!DDDA.exe" goto :wrongplace
-call :upgrade
 if /i "%~1"=="check" goto :cli_check
+call :upgrade
 if /i "%~1"=="fix" goto :cli_fix
 if /i "%~1"=="list" goto :cli_list
 if /i "%~1"=="on" goto :cli_toggle
@@ -48,9 +48,11 @@ goto :menu
 echo.
 echo   This file is not in the game folder.
 echo.
-echo   Put it next to DDDA.exe: in Steam, right-click Dragon's Dogma: Dark Arisen, then
-echo   Manage, then Browse local files. Copy everything from the Riftstone zip there,
-echo   and run this file again from that folder.
+echo   Checked only this folder: !GAME!
+if exist "!GAME!DDO.exe" echo   This is Dragon's Dogma Online. Use Toolkit, choose DDO.exe and, for server tools, select Files\Assets.
+if exist "!GAME!Arrowgene.Ddon.config.json" echo   This is an Arrowgene server. Use Toolkit and select the separate DDO.exe game client.
+echo   For Dark Arisen, put the Player files directly beside DDDA.exe. Any installation folder works.
+echo   Native feature compatibility depends on the executable build.
 echo.
 rem A double-click (no arguments) keeps the window open; a command line run just exits.
 if "%CLI%"=="0" pause
@@ -124,9 +126,12 @@ echo     ^(Insert unless you changed it in riftstone_loader.ini^).
 echo   * No notice? Run option 1. It says what is missing, and F fixes what it can.
 echo   * Another mod uses dinput8.dll ^(DDDA Tweak, an ASI loader^)? Keep it: option 1, then F,
 echo     renames it dinput8_chain.dll and Riftstone starts it, so both work.
-echo   * To remove Riftstone: delete dinput8.dll, riftstone_loader.ini and the riftstone
-echo     folder from the game folder ^(and rename a dinput8_chain.dll back to dinput8.dll^).
-echo     The game is as it was.
+echo   * To roll back, close the game and restore your pre-install backup.
+echo     If F chained a known original loader, compare the active file with this release's spare:
+echo         fc /b dinput8.dll riftstone\loader\dinput8.dll
+echo     Only on an exact match, move the top-level dinput8.dll aside outside the game folder.
+echo     Rename dinput8_chain.dll to dinput8.dll only if it is your confirmed original.
+echo     If ownership is uncertain, leave both DLLs in place. Preserve settings, overlays and saves.
 echo.
 echo   Help: the Riftstone page on Nexus Mods ^(comments^), or github.com/Nyrquellts/Riftstone
 echo   When you ask, send the two files option 3 shows: loader.log and the newest crash-*.txt,
@@ -264,8 +269,17 @@ echo   !NAME! is now %WANT%.
 exit /b 0
 
 :isrunning
-set "RUNNING=0"
-"%SYS%\tasklist.exe" /fi "imagename eq DDDA.exe" 2>nul | "%SYS%\find.exe" /i "DDDA.exe" >nul && set "RUNNING=1"
+set "RUNNING=1"
+set "SEEN="
+for /f "tokens=1 delims=," %%P in ('^"%SYS%\tasklist.exe^" /fi "imagename eq DDDA.exe" /nh /fo csv ^<nul 2^>nul ^&^& echo RS_LIST_OK') do (
+  if /i "%%~P"=="DDDA.exe" set "SEEN=game"
+  if "%%~P"=="RS_LIST_OK" if not defined SEEN set "SEEN=clear"
+)
+if "!SEEN!"=="clear" set "RUNNING=0"
+if defined SEEN exit /b 0
+rem Some Windows accounts cannot use tasklist's WMI query. Check via the process API instead.
+"%SYS%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "try { if ([Diagnostics.Process]::GetProcessesByName('DDDA').Count -eq 0) { exit 0 } } catch {} exit 1" <nul >nul 2>&1
+if not errorlevel 1 set "RUNNING=0"
 exit /b 0
 
 rem :isloader FILE  errorlevel 0 when FILE (a name in the game folder) is a Riftstone loader: it holds the
@@ -341,9 +355,14 @@ if "%RUNNING%"=="1" (
   exit /b 2
 )
 set "FIXED=0"
+if not exist "!SPARE!" goto :fix_main
 if not exist "!GAME!dinput8_chain.dll" goto :fix_main
 call :isloader dinput8_chain.dll
 if errorlevel 1 goto :fix_main
+if exist "!GAME!dinput8_chain.dll.riftstone-old" (
+  echo   A previous chain backup already exists. Keep it safe before running fix again.
+  exit /b 6
+)
 move /y "!GAME!dinput8_chain.dll" "!GAME!dinput8_chain.dll.riftstone-old" >nul
 if errorlevel 1 (
   echo   Could not rename dinput8_chain.dll. Is the game or another program using it?
@@ -365,13 +384,29 @@ echo   The dinput8.dll here is another mod's, and a dinput8_chain.dll is here to
 echo   renamed safely. Move one of them out of the game folder, then fix again.
 exit /b 6
 :fix_rename
+rem Stage and verify the replacement while the other mod is still in its original position.
+if exist "!GAME!dinput8.dll.riftstone-pending" (
+  echo   A previous staged loader exists. Check the file before retrying.
+  exit /b 6
+)
+copy /b "!SPARE!" "!GAME!dinput8.dll.riftstone-pending" >nul
+if errorlevel 1 exit /b 4
+"%SYS%\fc.exe" /b "!SPARE!" "!GAME!dinput8.dll.riftstone-pending" >nul 2>&1
+if errorlevel 1 exit /b 4
 move /y "!GAME!dinput8.dll" "!GAME!dinput8_chain.dll" >nul
 if errorlevel 1 (
   echo   Could not rename dinput8.dll. Is the game or another program using it?
   exit /b 4
 )
-echo   The other mod's dinput8.dll is now dinput8_chain.dll. Riftstone starts it, so it keeps working.
-goto :fix_put
+move /y "!GAME!dinput8.dll.riftstone-pending" "!GAME!dinput8.dll" >nul
+if errorlevel 1 (
+  if not exist "!GAME!dinput8.dll" move /y "!GAME!dinput8_chain.dll" "!GAME!dinput8.dll" >nul
+  echo   Activation failed. Check the loader and chain filenames before starting the game.
+  exit /b 4
+)
+echo   The other mod's dinput8.dll is now dinput8_chain.dll. Riftstone will load it at startup.
+echo   dinput8.dll is now this zip's Riftstone loader.
+exit /b 0
 :fix_ours
 "%SYS%\fc.exe" /b "!SPARE!" "!GAME!dinput8.dll" >nul 2>&1
 if errorlevel 1 goto :fix_put
@@ -399,6 +434,8 @@ set "FIXABLE=0"
 echo.
 echo   Riftstone check                       this file: Riftstone @VERSION@
 echo   Game folder: !GAME!
+echo   Player native features target Dark Arisen build 2364871. Other storefront builds may differ.
+if exist "!PLUGDIR!\six_skill_warrior.asi" echo   Warrior endgame troubleshooting: close the game and use "off six_skill_warrior" before retrying.
 echo.
 if not exist "!GAME!dinput8.dll" goto :c_nodll
 call :isloader dinput8.dll

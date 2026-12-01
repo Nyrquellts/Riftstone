@@ -225,6 +225,11 @@ class Game:
 
 def detect_kind(path: Path) -> str | None:
     """'ddda' or 'ddo' when path is that game's folder (exe + nativePC/rom), else None."""
+    if path.is_file():
+        for kind, info in KINDS.items():
+            if path.name.lower() == info["exe"].lower() and (path.parent / "nativePC" / "rom").is_dir():
+                return kind
+        return None
     if not (path / "nativePC" / "rom").is_dir():
         return None
     for kind, info in KINDS.items():
@@ -234,13 +239,17 @@ def detect_kind(path: Path) -> str | None:
 
 
 def _ddo_candidates() -> list[Path]:
-    """$RIFTSTONE_DDO, then client folders under <path> (the ddon toolkit's home)."""
+    """A configured client, then any clients directly inside the user's DDON_HOME."""
     out: list[Path] = []
     if os.environ.get("RIFTSTONE_DDO"):
         out.append(Path(os.environ["RIFTSTONE_DDO"]))
-    base = Path(os.environ.get("DDON_HOME", r"<path>"))
-    if base.is_dir():
-        out += sorted(p for p in base.iterdir() if p.is_dir() and (p / "DDO.exe").is_file())
+    home = os.environ.get("DDON_HOME")
+    if home and (base := Path(home)).is_dir():
+        out.append(base)
+        try:
+            out += sorted(p for p in base.iterdir() if p.is_dir() and (p / "DDO.exe").is_file())
+        except OSError:
+            pass
     return out
 
 
@@ -274,7 +283,10 @@ def _steam_libraries() -> list[Path]:
         vdf = root / "steamapps" / "libraryfolders.vdf"
         libraries.append(root)
         if vdf.is_file():
-            text = vdf.read_text(encoding="utf-8", errors="replace")
+            try:
+                text = vdf.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
             for m in re.finditer(r'"path"\s+"([^"]+)"', text):
                 libraries.append(Path(m.group(1).replace("\\\\", "\\")))
     seen, unique = set(), []
@@ -290,29 +302,56 @@ KEYWORDS = {"ddda": "ddda", "dd": "ddda", "da": "ddda", "ddo": "ddo", "online": 
 
 
 def find_game(explicit: str | os.PathLike | None = None) -> Game:
-    """The install to use. `explicit` (or $RIFTSTONE_GAME) is a folder, or a game keyword:
-    'ddda' (default; found through Steam) or 'ddo' ($RIFTSTONE_DDO, else <path>*).  A keyword takes the
-    folder $RIFTSTONE_GAME names first when that folder is that game: a copy outside Steam, or the one of two
-    copies meant (it was passed over whenever a keyword, e.g. a mod's game, was given)."""
+    """Resolve an explicit client first, then check the launcher/current folder before discovery."""
     env = os.environ.get("RIFTSTONE_GAME", "")
-    want = str(explicit if explicit else env or "ddda")
-    named = [Path(env)] if env and env.lower() not in KEYWORDS else []
-    candidates: list[Path] = []
-    if want.lower() in ("ddo", "online"):
-        candidates = [p for p in named if detect_kind(p) == "ddo"] + _ddo_candidates()
-        title = "Dragon's Dogma Online"
-    elif want.lower() in ("ddda", "dd", "da"):
-        candidates = [p for p in named if detect_kind(p) == "ddda"]
-        for lib in _steam_libraries():
-            candidates.append(lib / "steamapps" / "common" / "DDDA")
-        title = "Dragon's Dogma: Dark Arisen"
-    else:
-        candidates.append(Path(want))
-        title = "Dragon's Dogma"
-    for c in candidates:
-        kind = detect_kind(c)
-        if kind:
-            return Game(c, kind)
-    tried = ", ".join(str(c) for c in candidates) or "(nothing)"
-    raise RiftError(f"{title} was not found (looked in {tried}). Pass --game \"C:\\path\\to\\game\" "
-                    "(or --game ddo / --game ddda), or set RIFTSTONE_GAME / RIFTSTONE_DDO.")
+    choice = str(explicit or env)
+    desired = KEYWORDS.get(choice.lower())
+
+    def client(path: Path, kind: str | None = None) -> Game | None:
+        if path.is_file() and path.name.lower() in ("ddda.exe", "ddo.exe"):
+            exe_kind = path.stem.lower()
+            if kind and exe_kind != kind:
+                return None
+            kind, path = exe_kind, path.parent
+        kinds = [k for k, info in KINDS.items() if (path / info["exe"]).is_file()]
+        if not kinds or not (path / "nativePC" / "rom").is_dir():
+            return None
+        if len(kinds) > 1 and kind is None:
+            raise RiftError("Both game executables are present. Select DDDA.exe or DDO.exe explicitly.")
+        if kind is None or kind in kinds:
+            return Game(path.resolve(), kind or kinds[0])
+        return None
+
+    if choice and desired is None:
+        path = Path(choice).expanduser()
+        selected = client(path)
+        if selected:
+            return selected
+        raise RiftError(f"No game client at {path}. Choose DDDA.exe or DDO.exe beside nativePC/rom. "
+                        "An Arrowgene server folder is separate: set RIFTSTONE_DDO_ASSETS to its Files/Assets.")
+    nearby = []
+    if env and env.lower() not in KEYWORDS:
+        nearby.append(Path(env))
+    if os.environ.get("RIFTSTONE_LAUNCH_DIR"):
+        launcher = Path(os.environ["RIFTSTONE_LAUNCH_DIR"])
+        nearby.append(launcher)
+        if launcher.name.lower() == "riftstone":
+            nearby.append(launcher.parent)
+    nearby.append(Path.cwd())
+    for p in nearby:
+        selected = client(p, desired)
+        if selected:
+            return selected
+        if desired is None and any((p / marker).is_file() for marker in
+                                   ("DDDA.exe", "DDO.exe", "Arrowgene.Ddon.config.json", "EnemySpawn.json")):
+            raise RiftError("This folder does not contain a complete client. Choose the folder with "
+                            "DDDA.exe or DDO.exe and nativePC/rom. Arrowgene server assets are separate.")
+    desired = desired or "ddda"
+    candidates = (_ddo_candidates() if desired == "ddo" else
+                  [p / "steamapps" / "common" / "DDDA" for p in _steam_libraries()])
+    for p in candidates:
+        selected = client(p, desired)
+        if selected:
+            return selected
+    raise RiftError(f'{KINDS[desired]["title"]} was not found. Choose the folder containing '
+                    f'{KINDS[desired]["exe"]} and nativePC/rom with --game or RIFTSTONE_GAME.')

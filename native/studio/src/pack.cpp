@@ -359,7 +359,19 @@ bool ExportPack(const wstring& game, const wstring& name, const wstring& out, Pa
     std::sort(r.pluginsOff.begin(), r.pluginsOff.end());
     wstring startHere = JoinPath(game, L"Riftstone - Start Here.cmd");
     bool haveStart = FileExists(startHere);
-    if (haveStart && !file("Riftstone - Start Here.cmd", startHere)) return false;
+    if (haveStart) {
+        std::string script;
+        if (!ReadFileBytes(startHere, script, 256u << 20)) {
+            error = L"cannot read " + startHere;
+            return false;
+        }
+        if (script.find("echo   * To remove Riftstone:") != std::string::npos) {
+            haveStart = false;
+            r.leftOut.push_back(L"The installed Start Here launcher has obsolete rollback advice. Use the 1.0.8 Player launcher.");
+        } else if (!put("Riftstone - Start Here.cmd", std::move(script))) {
+            return false;
+        }
+    }
     if (!put("riftstone/profile.json", ProfileToJson(profile))) return false;
 
     // what stays behind, by name
@@ -424,13 +436,17 @@ bool ExportPack(const wstring& game, const wstring& name, const wstring& out, Pa
                  {L"", L"Already have a dinput8.dll?",
                   L"  Another mod in the game folder (DDDA Tweak, for example) may use that file name. Do this before",
                   L"  step 3 and both keep working:",
-                  L"    a. Rename your dinput8.dll to  dinput8_chain.dll  (in the same folder).",
+                  L"    a. Back up both loaders. If dinput8_chain.dll already exists, leave both files in place.",
+                  L"       Only if the chain name is free, rename your known other mod's dinput8.dll to dinput8_chain.dll.",
                   L"    b. Do step 3. Then open riftstone_loader.ini in Notepad. Under [loader], find the line  chain =",
                   L"       change it to  chain = dinput8_chain.dll  and save.",
                   L"", L"Remove",
-                  L"  Delete dinput8.dll, riftstone_loader.ini, the riftstone folder and the Start Here file from the",
-                  L"  game folder (if you renamed your own dinput8.dll to dinput8_chain.dll, rename it back).",
-                  L"  The game is as it was.", L"", L"Good to know",
+                  L"  Close the game and restore your pre-install backup. Preserve settings, overlays and saves.",
+                  L"  Extract this pack's dinput8.dll into a separate folder and compare it byte for byte with",
+                  L"  the active file (Command Prompt: fc /b dinput8.dll \"path-to-separate-copy\\dinput8.dll\").",
+                  L"  Only on an exact match, move the top-level dinput8.dll aside outside the game folder.",
+                  L"  Rename dinput8_chain.dll to dinput8.dll only if it is your confirmed original.",
+                  L"  If ownership is uncertain, leave both DLLs in place.", L"", L"Good to know",
                   L"  * Made for the Steam version of the game (build 2364871). The features check the game's",
                   L"    code when it starts and do nothing on any other version (their reason is in riftstone\\logs).",
                   L"  * If the game crashes, riftstone\\logs has a crash report (crash-*.txt) to send to Riftstone's",

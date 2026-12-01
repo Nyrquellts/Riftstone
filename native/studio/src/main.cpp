@@ -51,7 +51,7 @@ int Fail(const wstring& s) {
     return 1;
 }
 
-// The game folder: --game, else the folder Studio was last pointed at, else FindGame's search.
+// Remember the last chosen folder as a fallback when no current install was selected.
 wstring SavedGame() {
     wchar_t buf[MAX_PATH * 2] = L"";
     wchar_t local[MAX_PATH];
@@ -62,17 +62,13 @@ wstring SavedGame() {
 }
 
 bool ResolveGame(const wstring& given, wstring& game, wstring& error) {
-    wstring g = given;
-    if (g.empty()) {   // the folder chosen in the window last time, while it still is the game's
-        wstring saved = SavedGame();
-        if (!saved.empty() && IsGameFolder(saved)) g = saved;
-    }
-    Found f = FindGame(g, ExeDir());
+    Found f = FindGame(given, ExeDir(), SavedGame());
     if (f.root.empty()) {
         wstring tried;
         for (const auto& t : f.tried) tried += (tried.empty() ? L"" : L", ") + t;
         error = wstring(kGameTitle) + L" was not found (looked in " + (tried.empty() ? L"(nothing)" : tried) +
-                L"). Pass --game \"C:\\path\\to\\game\".";
+                L"). Choose DDDA.exe beside nativePC/rom or pass --game with its folder. "
+                L"For DDO.exe and Arrowgene server assets, use the Python toolkit.";
         return false;
     }
     game = f.root;

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "riftstone"
-version = "1.0.6"
+version = "1.0.8"
 description = "Dragon's Dogma: Dark Arisen and Dragon's Dogma Online modding suite: archives, parameter YAML, mods, the loader and its plugins, Studio"
 readme = "README.md"
 license = {file = "LICENSE"}
@@ -19,4 +19,4 @@ riftstone-audio = "riftstone.audio_cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-riftstone = ["data/*.json", "data/*.json.gz", "studio/*.html", "studio/*.svg", "studio/fonts/*"]
+riftstone = ["data/*.json", "data/*.json.gz", "data/*.cmd", "studio/*.html", "studio/*.svg", "studio/fonts/*"]

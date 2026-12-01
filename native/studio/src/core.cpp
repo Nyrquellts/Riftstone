@@ -868,7 +868,7 @@ static std::vector<wstring> SteamLibraries() {
     return unique;
 }
 
-Found FindGame(const wstring& given, const wstring& exeDir) {
+Found FindGame(const wstring& given, const wstring& exeDir, const wstring& saved) {
     Found f;
     auto attempt = [&](const wstring& dir, const wchar_t* how) {
         wstring d = NormalPath(dir);
@@ -885,14 +885,27 @@ Found FindGame(const wstring& given, const wstring& exeDir) {
         attempt(given, L"given");
         return f;
     }
-    if (attempt(exeDir, L"next to Studio")) return f;
-    wchar_t env[1024];
+    wchar_t env[32768];
     DWORD n = GetEnvironmentVariableW(L"RIFTSTONE_GAME", env, DWORD(std::size(env)));
     if (n && n < std::size(env)) {
         wstring e = LowerAscii(env);
-        if (e != L"ddda" && e != L"dd" && e != L"da" && e != L"ddo" && e != L"online")
-            if (attempt(env, L"RIFTSTONE_GAME")) return f;
+        if (e != L"ddda" && e != L"dd" && e != L"da") {
+            attempt(env, L"RIFTSTONE_GAME");
+            return f;
+        }
     }
+    auto clientHere = [&](const wstring& dir) {
+        if (attempt(dir, L"local game folder")) return true;
+        // An Online/server folder or incomplete Dark Arisen install must never select another game.
+        return FileExists(JoinPath(dir, L"DDO.exe")) || FileExists(JoinPath(dir, L"DDDA.exe")) ||
+               FileExists(JoinPath(dir, L"Arrowgene.Ddon.config.json"));
+    };
+    if (clientHere(exeDir)) return f;
+    if (LowerAscii(FileName(exeDir)) == L"riftstone" && clientHere(ParentDir(exeDir))) return f;
+    wchar_t cwd[32768];
+    DWORD length = GetCurrentDirectoryW(DWORD(std::size(cwd)), cwd);
+    if (length && length < std::size(cwd) && clientHere(cwd)) return f;
+    if (!saved.empty() && attempt(saved, L"saved folder")) return f;
     for (const auto& lib : SteamLibraries())
         if (attempt(JoinPath(lib, L"steamapps\\common\\DDDA"), L"Steam library")) return f;
     return f;

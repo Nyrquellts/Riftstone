@@ -85,7 +85,7 @@ struct Found {
     wstring how;     // "given", "next to Studio", "RIFTSTONE_GAME", "Steam library"
     std::vector<wstring> tried;
 };
-Found FindGame(const wstring& given, const wstring& exeDir);
+Found FindGame(const wstring& given, const wstring& exeDir, const wstring& saved = L"");
 bool IsGameFolder(const wstring& dir);   // DDDA.exe and nativePC\rom (game.detect_kind)
 bool GameRunning();                      // a DDDA.exe process exists
 wstring LoaderVersion(const wstring& dll);   // runtime.loader_version; "" when it is not Riftstone's loader
